@@ -9,9 +9,9 @@ on:
   pull_request:
 
 env:
-  HELM_PLUGIN_CHARTMUSEUM_PUSH_VERSION: 0.9.0
-  HELM_PUSH_REPOSITORY_NAME: chartmuseum
-  HELM_VERSION: 3.1.1
+  HELM_PLUGIN_CHARTMUSEUM_PUSH_VERSION: 0.16.3
+  HELM_PUSH_REPOSITORY_NAME: oci://020229604682.dkr.ecr.us-east-1.amazonaws.com/service-charts
+  HELM_VERSION: 3.18.4
 
 jobs:
   helm:
@@ -20,11 +20,21 @@ jobs:
 
     steps:
       - name: Check out code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-      - uses: azure/setup-helm@v3
+      - uses: azure/setup-helm@v4
         with:
           version: ${{ env.HELM_VERSION }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::020229604682:role/cloudbees-gha-infra-mgmt
+          aws-region: us-east-1
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
       - name: Add Helm repositories
         run: |
@@ -94,29 +104,9 @@ jobs:
           echo "helm_package_path=${HELM_PACKAGE_PATH}" >> $GITHUB_OUTPUT
 
       - if: ${{ steps.set-helm-push-enabled.outputs.helm_push_enabled == 1 }}
-        name: Check Helm chart version in repository
-        run: |
-          CHART_PATH="${{ github.workspace }}/deploy/charts/${{ steps.set-chart-name.outputs.chart_name }}"
-          EXPECTED_CHART_VERSION="$(echo "${{ steps.set-git-refname.outputs.git_refname }}" | awk -F '/v' '{print $NF}')" || exit 1
-          ACTUAL_CHART_VERSION="$(awk '/version: [0-9]+\.[0-9]+\.[0-9]+/ {print $2}' "${CHART_PATH}/Chart.yaml")" || exit 1
-
-          if [ "${EXPECTED_CHART_VERSION}" != "${ACTUAL_CHART_VERSION}" ]; then
-            printf >&2 "chart version mismatches, name: %s, expected version (from tag): %s, actual version (from chart): %s" "${{ steps.set-chart-name.outputs.chart_name }}" "${EXPECTED_CHART_VERSION}" "${ACTUAL_CHART_VERSION}"
-            exit 1
-          fi
-
-          if helm search repo "${{ env.HELM_PUSH_REPOSITORY_NAME }}/${{ steps.set-chart-name.outputs.chart_name }}" --version "${ACTUAL_CHART_VERSION}" --output json | jq --exit-status 'length > 0'; then
-              printf >&2 "chart version already exists in the repository, repository: %s, name: %s, version: %s" "${{ env.HELM_PUSH_REPOSITORY_NAME }}" "${{ steps.set-chart-name.outputs.chart_name }}" "${ACTUAL_CHART_VERSION}"
-              exit 1
-          fi
-
-      - if: ${{ steps.set-helm-push-enabled.outputs.helm_push_enabled == 1 }}
         name: Install Helm ChartMuseum push plugin
         run: helm plugin install "https://github.com/chartmuseum/helm-push.git" --version "${{ env.HELM_PLUGIN_CHARTMUSEUM_PUSH_VERSION }}"
 
       - if: ${{ steps.set-helm-push-enabled.outputs.helm_push_enabled == 1 }}
         name: Push Helm chart
-        env:
-          HELM_REPO_PASSWORD: ${{ secrets.HELM_REPO_PASSWORD }}
-          HELM_REPO_USERNAME: ${{ secrets.HELM_REPO_USERNAME }}
         run: helm push "${{ steps.package-chart.outputs.helm_package_path }}" "${{ env.HELM_PUSH_REPOSITORY_NAME }}"

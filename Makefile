@@ -12,7 +12,7 @@ CRD_OPTIONS ?= "crd"
 # CRD_OPTIONS ?= "crd:trivialVersions=true,allowDangerousTypes=true"
 LICENSEI_VERSION = 0.7.0
 GOLANGCI_VERSION ?= 1.52.2
-ENVTEST_K8S_VERSION = 1.29.0
+ENVTEST_K8S_VERSION = 1.30.0
 
 
 
